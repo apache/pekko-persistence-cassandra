@@ -18,6 +18,8 @@ sourceDistIncubating := false
 val mimaCompareVersion = "1.0.0"
 
 ThisBuild / reproducibleBuildsCheckResolver := Resolver.ApacheMavenStagingRepo
+// TODO remove when Pekko Connectors 2.0.0 is released to Maven Central
+ThisBuild / resolvers += Resolver.ApacheMavenStagingRepo
 ThisBuild / javafmtFormatterCompatibleJavaVersion := 17
 ThisBuild / javafmtSortImports := false
 ThisBuild / evictionErrorLevel := Level.Info
