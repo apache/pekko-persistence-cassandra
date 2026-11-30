@@ -7,6 +7,9 @@
  * This file is part of the Apache Pekko project, which was derived from Akka.
  */
 
+// pekko-sbt-paradox 2.0.0 is a release candidate that is only available in the Apache staging repository
+resolvers += Resolver.ApacheMavenStagingRepo
+
 addSbtPlugin("com.github.sbt" % "sbt-native-packager" % "1.13.0")
 
 addSbtPlugin("com.github.sbt" % "sbt-header" % "5.11.0")
@@ -25,7 +28,7 @@ addSbtPlugin("com.github.sbt" % "sbt-site-paradox" % "1.8.0")
 addSbtPlugin("com.lightbend.paradox" % "sbt-paradox-theme" % "0.11.1")
 addSbtPlugin("com.lightbend.paradox" % "sbt-paradox" % "0.11.1")
 addSbtPlugin("com.lightbend.paradox" % "sbt-paradox-dependencies" % "0.2.4")
-addSbtPlugin("org.apache.pekko" % "pekko-sbt-paradox" % "1.0.1")
+addSbtPlugin("org.apache.pekko" % "pekko-sbt-paradox" % "2.0.0")
 
 // https://eed3si9n.com/reducing-scaladoc-file-size-with-sbt-salad-days/
 addSbtPlugin("com.eed3si9n" % "sbt-salad-days" % "0.2.0")

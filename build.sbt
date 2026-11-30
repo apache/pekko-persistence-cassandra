@@ -126,6 +126,8 @@ lazy val docs = project
   .dependsOn(core)
   .settings(
     name := "Apache Pekko Persistence Cassandra",
+    // pekko-theme-paradox 2.0.0 is a release candidate that is only available in the Apache staging repository
+    resolvers += Resolver.ApacheMavenStagingRepo,
     (Compile / paradox) := (Compile / paradox).dependsOn(root / dumpSchema).value,
     publish / skip := true,
     makeSite := makeSite.dependsOn(LocalRootProject / ScalaUnidoc / doc).value,
