@@ -154,6 +154,25 @@ class CassandraHighestSequenceNrSpec extends CassandraSpec(s"""
       expectMsg(Ack(8))
     }
 
+    // With no snapshot and no deletes the floor is 0 and the scan gives up after two misses instead of
+    // three. That is only safe because the first batch can land no further than partition 1.
+    "find events when the first AtomicWrite of a new persistenceId skips partition 0" in {
+      val probe = TestProbe()
+      val pid = nextId()
+      val props = Props(new PA(pid, probe.ref))
+      val p1 = system.actorOf(props)
+
+      // events 1-4 span partitions 0 and 1, so all four rows go to partition 1 and partition 0 is empty
+      p1 ! PersistAllMe(1L to 4L)
+      expectMsg(Ack(4))
+      p1 ! PoisonPill
+
+      // must continue after 4 rather than reuse a sequence nr already stored in partition 1
+      val p1TakeTwo = system.actorOf(props)
+      p1TakeTwo ! PersistMe(5)
+      expectMsg(Ack(5))
+    }
+
     // Deleting up to the highest sequence nr leaves the partition the floor lives in holding nothing but
     // tombstones. The bounded query must treat it as a miss and still find nothing beyond it.
     "continue after deleted_to when the floor partition holds only tombstones" in {

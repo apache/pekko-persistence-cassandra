@@ -695,7 +695,11 @@ import com.typesafe.config.Config
     // skipped over, so three misses are needed to give up. After a hit at partition `p`, every row of
     // `p + 1` is above `currentSnr` and only a skipped partition can intervene, so two misses suffice,
     // which keeps the query count of a scan that finds events the same as an unbounded scan.
-    val missesBeforeFirstHit = 3
+    //
+    // A floor of 0 is the exception: nothing is stored at or below it, so partition 0 is not a floor
+    // partition, and the first batch starts at sequence number 1 and can only land in partition 0 or 1.
+    // Two misses are then enough, which keeps a new persistenceId at two queries.
+    val missesBeforeFirstHit = if (fromSequenceNr == 0) 2 else 3
     val missesAfterHit = 2
 
     def find(currentPnr: Long, currentSnr: Long, remainingMisses: Int): Future[Long] = {
