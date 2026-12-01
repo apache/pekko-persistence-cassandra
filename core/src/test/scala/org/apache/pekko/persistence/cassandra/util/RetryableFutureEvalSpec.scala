@@ -18,10 +18,12 @@
 package org.apache.pekko.persistence.cassandra.util
 
 import java.util.UUID
+import java.util.concurrent.{ CountDownLatch, Executors, TimeUnit }
+import java.util.concurrent.atomic.AtomicInteger
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.duration.DurationInt
-import scala.concurrent.{ Await, Future }
+import scala.concurrent.{ Await, ExecutionContext, Future }
 
 import org.scalatest.concurrent.Eventually
 import org.scalatest.matchers.should.Matchers
@@ -46,6 +48,47 @@ class RetryableFutureEvalSpec extends AnyWordSpecLike with Matchers with Eventua
         // 2nd call should succeed but the cached result is removed asynchronously so we need to retry
         val res2 = Await.ready(lazyEval.futureResult(), timeout)
         res2.value.get.isSuccess shouldBe true
+      }
+    }
+  }
+
+  "RetryableFutureEval.singleFlight" should {
+    "let a second caller join before evaluation returns, and release both callers if it throws" in {
+      val workers = ExecutionContext.fromExecutorService(Executors.newFixedThreadPool(2))
+      val entered = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
+      val calls = new AtomicInteger()
+      val failure = new IllegalStateException("evaluation throws before returning a future")
+      val lazyEval = RetryableFutureEval.singleFlight(() => {
+        if (calls.incrementAndGet() == 1) {
+          entered.countDown()
+          release.await()
+          throw failure
+        }
+        Future.successful("prepared")
+      })
+
+      try {
+        val first = Future(lazyEval.futureResult())(workers)
+        entered.await(timeout.toMillis, TimeUnit.MILLISECONDS) shouldBe true
+
+        // The second invocation must return the reservation while the first evaluation is still blocked.
+        val joined = Await.result(Future(lazyEval.futureResult())(workers), timeout)
+        first.isCompleted shouldBe false
+        joined.isCompleted shouldBe false
+        calls.get() shouldBe 1
+
+        release.countDown()
+        Await.result(first.failed, timeout) shouldBe failure
+        Await.result(joined.failed, timeout) shouldBe failure
+
+        val retry = lazyEval.futureResult()
+        Await.result(retry, timeout) shouldBe "prepared"
+        (lazyEval.futureResult() eq retry) shouldBe true
+        calls.get() shouldBe 2
+      } finally {
+        release.countDown()
+        workers.shutdown()
       }
     }
   }

@@ -17,12 +17,9 @@
 
 package org.apache.pekko.persistence.cassandra.snapshot
 
-import java.lang.management.ManagementFactory
 import java.lang.reflect.Proxy
-import java.util.concurrent.Executors
+import java.util.concurrent.{ CountDownLatch, Executors, TimeUnit }
 import java.util.concurrent.atomic.AtomicInteger
-
-import scala.annotation.nowarn
 import scala.collection.mutable
 import scala.concurrent.duration._
 import scala.concurrent.{ Await, ExecutionContext, Future, Promise }
@@ -30,25 +27,20 @@ import scala.util.Failure
 
 import com.datastax.oss.driver.api.core.cql.PreparedStatement
 
-import org.apache.pekko.actor.ActorSystem
-import org.apache.pekko.testkit.TestKit
+import org.apache.pekko.persistence.cassandra.PluginSettings
 
-import org.scalatest.BeforeAndAfterAll
-import org.scalatest.concurrent.Eventually
-import org.scalatest.concurrent.PatienceConfiguration.Timeout
+import com.typesafe.config.ConfigFactory
+
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpecLike
 
-class SnapshotPreparedStatementsSpec
-    extends TestKit(ActorSystem("SnapshotPreparedStatementsSpec"))
-    with AnyWordSpecLike
-    with Matchers
-    with Eventually
-    with BeforeAndAfterAll {
+class SnapshotPreparedStatementsSpec extends AnyWordSpecLike with Matchers {
 
   private implicit val ec: ExecutionContext = ExecutionContext.parasitic
   private val timeout = 5.seconds
-  private val settings = new SnapshotSettings(system, system.settings.config.getConfig("pekko.persistence.cassandra"))
+  private val config =
+    ConfigFactory.defaultReference(classOf[SnapshotSettings].getClassLoader).getConfig(PluginSettings.DefaultConfigPath)
+  private val settings = new SnapshotSettings(config)
   private val queries = new CassandraSnapshotStatements(settings)
   private val statement = Proxy
     .newProxyInstance(
@@ -56,14 +48,6 @@ class SnapshotPreparedStatementsSpec
       Array(classOf[PreparedStatement]),
       (_, method, _) => throw new UnsupportedOperationException(method.getName))
     .asInstanceOf[PreparedStatement]
-
-  override protected def afterAll(): Unit =
-    try TestKit.shutdownActorSystem(system)
-    finally super.afterAll()
-
-  // Thread.threadId is only available from JDK 19.
-  @nowarn("msg=method getId")
-  private def threadId(thread: Thread): Long = thread.getId
 
   "Snapshot prepared statements" should {
     "prepare each explicit-column query once on demand per store" in {
@@ -167,42 +151,40 @@ class SnapshotPreparedStatementsSpec
       calls shouldBe 2
     }
 
-    "start a single prepare when two callers overlap the first invocation" in {
+    "let an overlapping snapshot prepare join before the driver returns its future" in {
       val workers = ExecutionContext.fromExecutorService(Executors.newFixedThreadPool(2))
+      val entered = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
       val calls = new AtomicInteger()
-      val entered = Promise[Thread]()
-      val release = Promise[Unit]()
-      val started = Promise[Thread]()
+      val driverResult = Promise[PreparedStatement]()
       val prepared = new CassandraSnapshotStore.PreparedStatements(queries, settings.maxLoadAttempts,
         _ => {
           if (calls.incrementAndGet() == 1) {
-            entered.success(Thread.currentThread())
-            Await.result(release.future, timeout)
+            entered.countDown()
+            release.await()
           }
-          Future.successful(statement)
+          driverResult.future
         })
+
       try {
         val first = Future(prepared.selectSnapshotMetadata())(workers)
-        val firstCaller = Await.result(entered.future, timeout)
-        val second = Future {
-          started.success(Thread.currentThread())
-          prepared.selectSnapshotMetadata()
-        }(workers)
-        val secondCaller = Await.result(started.future, timeout)
-        // The first lookup has not installed its future yet. A worker having started does not prove
-        // contention: hold the first prepare until the second reaches its monitor (or finishes, which
-        // would expose duplicate preparation if the lookup were no longer serialized).
-        val threads = ManagementFactory.getThreadMXBean
-        eventually(Timeout(timeout)) {
-          val lockOwner = Option(threads.getThreadInfo(threadId(secondCaller))).map(_.getLockOwnerId)
-          (second.isCompleted || lockOwner.contains(threadId(firstCaller))) shouldBe true
-        }
-        release.success(())
-        (Await.result(first, timeout) eq Await.result(second, timeout)) shouldBe true
+        entered.await(timeout.toMillis, TimeUnit.MILLISECONDS) shouldBe true
+
+        val joined = Await.result(Future(prepared.selectSnapshotMetadata())(workers), timeout)
+        first.isCompleted shouldBe false
+        joined.isCompleted shouldBe false
+        calls.get() shouldBe 1
+
+        release.countDown()
+        (Await.result(first, timeout) eq joined) shouldBe true
+        driverResult.success(statement)
+        (Await.result(joined, timeout) eq statement) shouldBe true
+        (prepared.selectSnapshotMetadata() eq joined) shouldBe true
         calls.get() shouldBe 1
       } finally {
-        release.trySuccess(())
-        workers.shutdownNow()
+        release.countDown()
+        driverResult.trySuccess(statement)
+        workers.shutdown()
       }
     }
   }

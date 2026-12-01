@@ -303,10 +303,9 @@ import com.typesafe.config.Config
       prepare: String => Future[PreparedStatement])(implicit ec: ExecutionContext) {
 
     // Keep one strong reference to each successful prepare for the lifetime of this store.
-    // Serialize the cache lookup and start of a prepare, not the asynchronous work itself.
     private def memoize(query: => String): () => Future[PreparedStatement] = {
-      val cached = RetryableFutureEval(() => prepare(query))
-      () => cached.synchronized(cached.futureResult())
+      val cached = RetryableFutureEval.singleFlight(() => prepare(query))
+      () => cached.futureResult()
     }
 
     val writeSnapshot = memoize(queries.writeSnapshot(withMeta = false))
