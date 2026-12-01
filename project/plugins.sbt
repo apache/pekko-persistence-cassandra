@@ -17,7 +17,7 @@ addSbtPlugin("com.github.sbt" % "sbt-dynver" % "5.2.0")
 addSbtPlugin("com.github.pjfanning" % "sbt-pekko-build" % "0.5.0")
 addSbtPlugin("com.github.pjfanning" % "sbt-source-dist" % "0.2.0")
 addSbtPlugin("com.typesafe" % "sbt-mima-plugin" % "1.2.1")
-addSbtPlugin("net.bzzt" % "sbt-reproducible-builds" % "0.35")
+addSbtPlugin("net.bzzt" % "sbt-reproducible-builds" % "0.36")
 
 // Documentation
 addSbtPlugin("com.github.sbt" % "sbt-unidoc" % "0.6.1")
