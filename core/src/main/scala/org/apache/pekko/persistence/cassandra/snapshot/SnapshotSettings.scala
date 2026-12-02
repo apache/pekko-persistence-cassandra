@@ -25,7 +25,10 @@ import pekko.persistence.cassandra.getListFromConfig
 import com.typesafe.config.Config
 
 /** INTERNAL API */
-@InternalApi private[pekko] class SnapshotSettings(system: ActorSystem, config: Config) {
+@InternalApi private[pekko] class SnapshotSettings private[cassandra] (config: Config) {
+  // Retain the original constructor for callers compiled against it.
+  def this(system: ActorSystem, config: Config) = this(config)
+
   private val snapshotConfig = config.getConfig("snapshot")
 
   val writeProfile: String = snapshotConfig.getString("write-profile")
