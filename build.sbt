@@ -53,6 +53,11 @@ lazy val core = project
   .addPekkoModuleDependency("pekko-cluster-sharding", "test", PekkoCoreDependency.default)
   .settings(
     name := "pekko-persistence-cassandra",
+    releaseNotesURL := {
+      // Release staging sets the published version explicitly; dynver's isSnapshot follows the Git checkout.
+      if (version.value.endsWith("-SNAPSHOT")) None
+      else Some(url("https://pekko.apache.org/docs/pekko-persistence-cassandra/current/release-notes/index.html"))
+    },
     libraryDependencies ++= Dependencies.pekkoPersistenceCassandraDependencies,
     Compile / packageBin / packageOptions += Package.ManifestAttributes(
       "Automatic-Module-Name" -> "pekko.persistence.cassandra"),
