@@ -135,6 +135,15 @@ jobs:
           scala_version="$(bash .github/scripts/resolve-scala-version.sh "${{ matrix.scalaVersion }}")"
           docker compose up -d ${{ matrix.container }} && sbt "++${scala_version}!" ${{matrix.test}}
 
+      - name: Smoke-test the packaged example on its own JVM
+        if: matrix.javaVersion == '17' && matrix.scalaVersion == '3.3' && matrix.container == 'cassandra-latest'
+        run: |
+          scala_version="$(bash .github/scripts/resolve-scala-version.sh 3.3)"
+          sbt "++${scala_version}!" "endToEndExample / Docker / stage"
+          docker build --tag cassandra-example-smoke example/target/docker/stage
+          # Load the real Scala 3 entry point (Java 17 bytecode) without starting a cluster.
+          timeout 30s docker run --rm --network none -e JAVA_OPTS=--dry-run cassandra-example-smoke
+
   mima:
     name: MiMa check
     if: github.repository == 'apache/pekko-persistence-cassandra'
