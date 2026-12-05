@@ -698,7 +698,9 @@ import com.typesafe.config.Config
     //
     // A floor of 0 is the exception: nothing is stored at or below it, so partition 0 is not a floor
     // partition, and the first batch starts at sequence number 1 and can only land in partition 0 or 1.
-    // Two misses are then enough, which keeps a new persistenceId at two queries.
+    // Two misses are then enough, which keeps a new persistenceId at two queries. The scan has to start
+    // at partition 0 for that to hold, and `partitionNr(0, partitionSize)` is not always 0: with a
+    // partition size of 1 it is -1, which would waste a miss on a partition that cannot exist.
     val missesBeforeFirstHit = if (fromSequenceNr == 0) 2 else 3
     val missesAfterHit = 2
 
@@ -725,7 +727,8 @@ import com.typesafe.config.Config
         }
     }
 
-    find(partitionNr(fromSequenceNr, partitionSize), fromSequenceNr, missesBeforeFirstHit)
+    val firstPnr = if (fromSequenceNr == 0) 0L else partitionNr(fromSequenceNr, partitionSize)
+    find(firstPnr, fromSequenceNr, missesBeforeFirstHit)
   }
 
   private def executeBatch(body: BatchStatement => BatchStatement): Future[Unit] = {
