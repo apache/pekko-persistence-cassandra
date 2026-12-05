@@ -65,26 +65,13 @@ private[cassandra] object RetryableFutureEval {
 /**
  * An internal utility class that lazily creates an instance of T but that can recover if the evalFunction fails.
  *
- * It does not guarantee that the evalFunction succeeds only once.
+ * Concurrent callers share the same attempt; a failed attempt can be retried.
  *
  * This class is not recommended for non-Pekko usage.
  */
 @InternalApi
 private[cassandra] class RetryableFutureEval[T](evalFunction: () => Future[T]) {
-  private val instance = new AtomicReference[Future[T]]()
+  private val evaluation = RetryableFutureEval.singleFlight(evalFunction)
 
-  def futureResult()(implicit ec: ExecutionContext): Future[T] = {
-    val f = instance.get()
-    if (f == null) {
-      val result = evalFunction()
-      instance.set(result)
-      result.onComplete {
-        case _: Failure[T] => instance.set(null)
-        case _             =>
-      }
-      result
-    } else {
-      f
-    }
-  }
+  def futureResult()(implicit ec: ExecutionContext): Future[T] = evaluation.futureResult()
 }

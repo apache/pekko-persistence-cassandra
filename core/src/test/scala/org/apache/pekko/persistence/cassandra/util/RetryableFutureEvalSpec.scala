@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.duration.DurationInt
-import scala.concurrent.{ Await, ExecutionContext, Future }
+import scala.concurrent.{ Await, ExecutionContext, Future, Promise }
 
 import org.scalatest.concurrent.Eventually
 import org.scalatest.matchers.should.Matchers
@@ -38,6 +38,43 @@ class RetryableFutureEvalSpec extends AnyWordSpecLike with Matchers with Eventua
       val uuid1 = Await.result(lazyEval.futureResult(), timeout)
       uuid1 should not be null
       Await.result(lazyEval.futureResult(), timeout) shouldEqual uuid1
+    }
+    "share an in-flight evaluation and cache the successful retry" in {
+      val workers = ExecutionContext.fromExecutorService(Executors.newFixedThreadPool(2))
+      val entered = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
+      val calls = new AtomicInteger()
+      val attempt = Promise[String]()
+      val prepared = Future.successful("prepared")
+      val failure = new IllegalStateException("preparation failed")
+      val evaluator = RetryableFutureEval(() => {
+        if (calls.incrementAndGet() == 1) {
+          entered.countDown()
+          assert(release.await(timeout.toMillis, TimeUnit.MILLISECONDS))
+          attempt.future
+        } else prepared
+      })
+
+      try {
+        val first = Future(evaluator.futureResult()(ExecutionContext.parasitic))(workers)
+        entered.await(timeout.toMillis, TimeUnit.MILLISECONDS) shouldBe true
+        val joined = Await.result(Future(evaluator.futureResult()(ExecutionContext.parasitic))(workers), timeout)
+        calls.get() shouldBe 1
+        joined.isCompleted shouldBe false
+
+        release.countDown()
+        (Await.result(first, timeout) should be).theSameInstanceAs(joined)
+        attempt.failure(failure)
+        (Await.result(joined.failed, timeout) should be).theSameInstanceAs(failure)
+
+        val retry = evaluator.futureResult()(ExecutionContext.parasitic)
+        Await.result(retry, timeout) shouldBe "prepared"
+        (evaluator.futureResult() should be).theSameInstanceAs(retry)
+        calls.get() shouldBe 2
+      } finally {
+        release.countDown()
+        workers.shutdownNow()
+      }
     }
     "not store a failed eval result" in {
       val eval = new EvalThatFailsFirstTime
