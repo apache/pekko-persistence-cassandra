@@ -36,6 +36,9 @@ datastax-java-driver {
     pekko-persistence-cassandra-profile {
       basic.request.consistency = LOCAL_QUORUM
     }
+    pekko-persistence-cassandra-snapshot-profile {
+      basic.request.consistency = LOCAL_QUORUM
+    }
   }
   advanced {
     auth-provider = {
@@ -54,8 +57,9 @@ datastax-java-driver {
 
 Note that the contact points must also be configured. You find the endpoints for different regions at https://docs.aws.amazon.com/keyspaces/latest/devguide/programmatic.endpoints.html
 
-The plugin's `pekko-persistence-cassandra-profile` uses `QUORUM` consistency by default, which overrides
-`basic.request.consistency`, so it must also be set to `LOCAL_QUORUM` for Keyspaces.
+[Amazon Keyspaces requires `LOCAL_QUORUM` for writes](https://docs.aws.amazon.com/keyspaces/latest/devguide/consistency.html).
+The journal and snapshot store use separate driver profiles. They default to `QUORUM` and `ONE`, respectively,
+so setting `basic.request.consistency` alone does not change either profile. Set both profiles as shown above.
 
 ## Notes
 
