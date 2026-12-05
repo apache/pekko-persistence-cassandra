@@ -17,6 +17,9 @@
 
 name: Run Tests with Pekko 1.x builds
 
+permissions:
+  contents: read
+
 on:
   schedule:
     - cron: '0 2 * * *'  # every day 2am
