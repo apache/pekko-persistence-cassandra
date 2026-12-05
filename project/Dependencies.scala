@@ -39,7 +39,6 @@ object Dependencies {
     "io.netty" % "netty-handler" % nettyVersion,
     logback % Test,
     "org.scalatest" %% "scalatest" % "3.2.20" % Test,
-    "org.pegdown" % "pegdown" % "1.6.0" % Test,
     "org.testcontainers" % "testcontainers-cassandra" % testcontainersVersion % Test)
 
   val exampleDependencies = Seq(
