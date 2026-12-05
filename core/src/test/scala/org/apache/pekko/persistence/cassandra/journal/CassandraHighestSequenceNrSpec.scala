@@ -40,9 +40,13 @@ object CassandraHighestSequenceNrSpec {
   case class Ack(sequenceNr: Long)
   case class RecoveredEvents(events: Seq[Any])
 
-  class PA(val persistenceId: String, probe: ActorRef) extends PersistentActor {
+  val SmallPartitionSizeJournal = "cassandra-plugin-small-partition-size.journal"
+  val SinglePartitionSizeJournal = "cassandra-plugin-single-partition-size.journal"
 
-    override def journalPluginId: String = "cassandra-plugin-small-partition-size.journal"
+  class PA(val persistenceId: String, probe: ActorRef, pluginId: String = SmallPartitionSizeJournal)
+      extends PersistentActor {
+
+    override def journalPluginId: String = pluginId
 
     private var recoveredEvents: List[Any] = List.empty
 
@@ -82,6 +86,11 @@ class CassandraHighestSequenceNrSpec extends CassandraSpec(s"""
     cassandra-plugin-small-partition-size = $${pekko.persistence.cassandra}
     cassandra-plugin-small-partition-size {
       journal.target-partition-size = 3
+      journal.keyspace = "HighestSequenceNrSpec"
+    }
+    cassandra-plugin-single-partition-size = $${pekko.persistence.cassandra}
+    cassandra-plugin-single-partition-size {
+      journal.target-partition-size = 1
       journal.keyspace = "HighestSequenceNrSpec"
     }
   """) {
@@ -171,6 +180,28 @@ class CassandraHighestSequenceNrSpec extends CassandraSpec(s"""
       val p1TakeTwo = system.actorOf(props)
       p1TakeTwo ! PersistMe(5)
       expectMsg(Ack(5))
+    }
+
+    // With a target-partition-size of 1, partitionNr(0) is -1 rather than 0. A scan that started there
+    // would spend its two misses on partitions -1 and 0 and never reach the events in partition 1.
+    "find events when the first AtomicWrite skips partition 0 with a target-partition-size of 1" in {
+      val probe = TestProbe()
+      val pid = nextId()
+      val props = Props(new PA(pid, probe.ref, SinglePartitionSizeJournal))
+      val p1 = system.actorOf(props)
+
+      // events 1-2 span partitions 0 and 1, so both rows go to partition 1 and partition 0 is empty
+      p1 ! PersistAllMe(1L to 2L)
+      expectMsg(Ack(2))
+      p1 ! PoisonPill
+
+      val p1TakeTwo = system.actorOf(props)
+      p1TakeTwo ! GetRecoveredEvents
+      expectMsg(RecoveredEvents(List(PersistMe(1), PersistMe(2), RecoveryCompleted)))
+
+      // must continue after 2 rather than reuse a sequence nr already stored in partition 1
+      p1TakeTwo ! PersistMe(3)
+      expectMsg(Ack(3))
     }
 
     // Deleting up to the highest sequence nr leaves the partition the floor lives in holding nothing but
