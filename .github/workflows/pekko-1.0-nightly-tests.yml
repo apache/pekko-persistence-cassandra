@@ -17,6 +17,9 @@
 
 name: Run Tests with Pekko 1.0.x builds
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:  
 

@@ -17,7 +17,8 @@
 
 name: Scalafmt
 
-permissions: read-all
+permissions:
+  contents: read
 
 on:
   pull_request:
@@ -36,6 +37,6 @@ jobs:
           persist-credentials: false
 
       - name: Check project is formatted
-        uses: jrouly/scalafmt-native-action@v5
+        uses: jrouly/scalafmt-native-action@a9c8e1032a02004c425d53ef8ce420fe2179eba7 # v5
         with:
           arguments: '--list --mode diff-ref=origin/main'
