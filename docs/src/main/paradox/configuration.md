@@ -31,7 +31,8 @@ The settings that shared by the `journal`, `query`, and `snapshot` parts of the 
 
 ## Cassandra driver configuration
 
-All Cassandra driver settings are via its @extref:[standard profile mechanism](java-driver:manual/core/configuration/).
+Configure the Apache Cassandra Java Driver under `datastax-java-driver`. Use its
+@extref:[execution profiles](java-driver:core/configuration/#execution-profiles) to override per-request settings.
 
 One important setting is to configure the database driver to retry the initial connection:
 
@@ -84,7 +85,7 @@ result is collected before it is acted on.
 
 ## Contact points configuration
 
-The Cassandra server contact points can be defined with the @extref:[Cassandra driver configuration](java-driver:manual/core/configuration/)
+The Cassandra server contact points can be defined with the @extref:[Cassandra driver configuration](java-driver:core/configuration/)
 
 ```
 datastax-java-driver {

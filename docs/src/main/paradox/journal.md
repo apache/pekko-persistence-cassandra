@@ -165,7 +165,7 @@ To activate the journal plugin, add the following line to your Pekko `applicatio
 This will run the journal with its default settings. The default settings can be changed with the configuration properties defined in
 @ref:[reference.conf](configuration.md#default-configuration). Journal configuration is under `pekko.persistence.cassandra.journal`.
 
-All Cassandra driver settings are via its @extref:[standard profile mechanism](java-driver:manual/core/configuration/).
+The journal uses the Cassandra driver's @extref:[execution profiles](java-driver:core/configuration/#execution-profiles) for per-request settings.
 
 One important setting is to configure the database driver to retry the initial connection:
 

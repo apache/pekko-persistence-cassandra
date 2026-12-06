@@ -22,7 +22,8 @@ object Dependencies {
 
   // Should be sync with the version of the driver in Pekko Connectors Cassandra
   val driverVersion = "4.19.4"
-  val driverVersionInDocs = "4.17"
+  // The Apache driver publishes the 4.19.x manual and API docs under 4.19.0.
+  val driverDocsUrl = "https://apache.github.io/cassandra-java-driver/4.19.0"
 
   val pekkoConnectorsVersion = PekkoConnectorsDependency.version
   val pekkoConnectorsVersionInDocs = PekkoConnectorsDependency.default.link
