@@ -92,7 +92,7 @@ class SnapshotPreparedStatementsSpec extends AnyWordSpecLike with Matchers {
       calls.toList shouldBe List.fill(2)(queries.selectSnapshot)
     }
 
-    "reuse a failed prepare until asynchronous cleanup, then retry without clearing other statements" in {
+    "retry an observed prepare failure without clearing other statements" in {
       val pending = Promise[PreparedStatement]()
       val callbacks = mutable.Queue.empty[Runnable]
       val queued = new ExecutionContext {
@@ -121,13 +121,10 @@ class SnapshotPreparedStatementsSpec extends AnyWordSpecLike with Matchers {
       val unavailable = new IllegalStateException("prepare initially unavailable")
       pending.failure(unavailable)
       select.value shouldBe Some(Failure(unavailable))
-      (prepared.selectSnapshotMetadata() eq select) shouldBe true
-      selectAttempts shouldBe 1
-
-      // The production execution context may delay the cleanup callback after the future has already failed.
+      val retry = prepared.selectSnapshotMetadata()
+      (retry eq select) shouldBe false
       while (callbacks.nonEmpty) callbacks.dequeue().run()
 
-      val retry = prepared.selectSnapshotMetadata()
       (Await.result(retry, timeout) eq statement) shouldBe true
       (prepared.selectSnapshotMetadata() eq retry) shouldBe true
       (prepared.deleteSnapshot() eq delete) shouldBe true
