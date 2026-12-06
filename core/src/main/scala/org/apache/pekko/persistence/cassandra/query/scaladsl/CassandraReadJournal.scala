@@ -176,7 +176,7 @@ class CassandraReadJournal protected (
           preparedSelectAllPersistenceIds.futureResult(),
           preparedSelectEventsByPersistenceId.futureResult(),
           preparedSelectFromTagViewWithUpperBound.futureResult(),
-          preparedSelectTagSequenceNrs.futureResult()))
+          tagViewScanner))
       .map(_ => Done)
 
   private val preparedSelectEventsByPersistenceId: RetryableFutureEval[PreparedStatement] = RetryableFutureEval(() =>
@@ -194,9 +194,6 @@ class CassandraReadJournal protected (
   private val preparedSelectFromTagViewWithUpperBound: RetryableFutureEval[PreparedStatement] =
     RetryableFutureEval(() =>
       session.prepare(queryStatements.selectEventsFromTagViewWithUpperBound))
-
-  private val preparedSelectTagSequenceNrs: RetryableFutureEval[PreparedStatement] = RetryableFutureEval(() =>
-    session.prepare(queryStatements.selectTagSequenceNrs))
 
   private val preparedSelectHighestSequenceNr: RetryableFutureEval[PreparedStatement] = RetryableFutureEval(() =>
     session.prepare(statements.journalStatements.selectHighestSequenceNr))
@@ -394,16 +391,18 @@ class CassandraReadJournal protected (
     } yield (statements, tagSequenceNrs, tagViewScanner)
   }
 
+  private val cachedTagViewScanner = RetryableFutureEval.singleFlight(() =>
+    session.prepare(queryStatements.selectTagSequenceNrs).map { ps =>
+      new TagViewSequenceNumberScanner(
+        TagViewSequenceNumberScanner.Session(session, ps, querySettings.readProfile),
+        querySettings.pluginDispatcher)
+    })
+
   /**
    * INTERNAL API
    */
   @InternalApi
-  private[pekko] val tagViewScanner: Future[TagViewSequenceNumberScanner] =
-    preparedSelectTagSequenceNrs.futureResult().map { ps =>
-      new TagViewSequenceNumberScanner(
-        TagViewSequenceNumberScanner.Session(session, ps, querySettings.readProfile),
-        querySettings.pluginDispatcher)
-    }
+  private[pekko] def tagViewScanner: Future[TagViewSequenceNumberScanner] = cachedTagViewScanner.futureResult()
 
   /**
    * INTERNAL API
