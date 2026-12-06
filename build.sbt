@@ -84,7 +84,7 @@ lazy val endToEndExample = project
     // see https://github.com/sbt/sbt-dynver#portable-version-strings
     inConfig(Docker)(DynVerPlugin.buildSettings ++ Seq(dynverSeparator := "-")))
   .settings(
-    dockerBaseImage := "openjdk:8-jre-alpine",
+    dockerBaseImage := "eclipse-temurin:17-jre-noble",
     dockerCommands :=
       dockerCommands.value.flatMap {
         case ExecCmd("ENTRYPOINT", args @ _*) => Seq(Cmd("ENTRYPOINT", args.mkString(" ")))
@@ -95,18 +95,7 @@ lazy val endToEndExample = project
     dockerUpdateLatest := true,
     // update if deploying to some where that can't see docker hu
     // dockerRepository := Some("some-registry"),
-    dockerCommands ++= Seq(
-      Cmd("USER", "root"),
-      Cmd("RUN", "/sbin/apk", "add", "--no-cache", "bash", "bind-tools", "busybox-extras", "curl", "iptables"),
-      Cmd(
-        "RUN",
-        "/sbin/apk",
-        "add",
-        "--no-cache",
-        "jattach",
-        "--repository",
-        "http://dl-cdn.alpinelinux.org/alpine/edge/community/"),
-      Cmd("RUN", "chgrp -R 0 . && chmod -R g=u .")),
+    dockerCommands ++= Seq(Cmd("USER", "root"), Cmd("RUN", "chgrp -R 0 . && chmod -R g=u .")),
     // Docker image is only for running in k8s
     Universal / javaOptions ++= Seq("-J-Dconfig.resource=kubernetes.conf"))
   .enablePlugins(DockerPlugin, JavaAppPackaging)
