@@ -20,6 +20,9 @@ name: Publish 1.0 docs
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   publish-docs:
     name: Publish docs

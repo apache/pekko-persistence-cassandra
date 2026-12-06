@@ -22,6 +22,9 @@ on:
   schedule:
     - cron: "22 0 * * *"
 
+permissions:
+  contents: read
+
 jobs:
   publish-artifacts:
     name: Publish artifacts to Apache Nexus
