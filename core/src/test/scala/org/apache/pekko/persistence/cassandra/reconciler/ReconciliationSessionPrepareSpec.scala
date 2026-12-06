@@ -50,7 +50,6 @@ class ReconciliationSessionPrepareSpec extends CassandraSpec with Eventually {
       session.underlying().flatMap(statements.executeAllCreateKeyspaceAndTables(_, system.log))
         .futureValue(timeout(Span(30, Seconds)))
 
-      // the failed prepare is forgotten asynchronously, so a call made straight away can still see it
       eventually {
         reconciliationSession.deleteTagProgress("tag", "pid").futureValue
       }

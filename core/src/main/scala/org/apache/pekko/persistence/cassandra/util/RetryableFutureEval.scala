@@ -21,7 +21,6 @@ import java.util.concurrent.atomic.AtomicReference
 
 import scala.annotation.tailrec
 import scala.concurrent.{ ExecutionContext, Future, Promise }
-import scala.util.Failure
 
 import org.apache.pekko.annotation.InternalApi
 
@@ -29,7 +28,7 @@ import org.apache.pekko.annotation.InternalApi
 private[cassandra] object RetryableFutureEval {
   def apply[T](evalFunction: () => Future[T]): RetryableFutureEval[T] = new RetryableFutureEval[T](evalFunction)
 
-  /** Reserve the shared future before evaluating; failed attempts can be retried after cleanup. */
+  /** Reserve the shared future before evaluating; callers that observe a failure can retry immediately. */
   def singleFlight[T](evalFunction: () => Future[T]): SingleFlight[T] = new SingleFlight[T](evalFunction)
 
   final class SingleFlight[T] private[RetryableFutureEval] (evalFunction: () => Future[T]) {
@@ -43,17 +42,18 @@ private[cassandra] object RetryableFutureEval {
         val promise = Promise[T]()
         val result = promise.future
         if (instance.compareAndSet(null, result)) {
-          try promise.completeWith(evalFunction())
-          catch {
+          try {
+            evalFunction().onComplete { outcome =>
+              // A failure observer may immediately retry, even from a callback on this promise.
+              if (outcome.isFailure) instance.compareAndSet(result, null)
+              promise.tryComplete(outcome)
+            }(ExecutionContext.parasitic)
+          } catch {
             case error: Throwable =>
               // Do not leave any caller waiting indefinitely if evaluation throws instead of returning a Future.
               instance.compareAndSet(result, null)
               promise.tryFailure(error)
               throw error
-          }
-          result.onComplete {
-            case _: Failure[T] => instance.compareAndSet(result, null)
-            case _             =>
           }
           result
         } else futureResult()
@@ -65,26 +65,13 @@ private[cassandra] object RetryableFutureEval {
 /**
  * An internal utility class that lazily creates an instance of T but that can recover if the evalFunction fails.
  *
- * It does not guarantee that the evalFunction succeeds only once.
+ * Concurrent callers share the same attempt; a failed attempt can be retried.
  *
  * This class is not recommended for non-Pekko usage.
  */
 @InternalApi
 private[cassandra] class RetryableFutureEval[T](evalFunction: () => Future[T]) {
-  private val instance = new AtomicReference[Future[T]]()
+  private val evaluation = RetryableFutureEval.singleFlight(evalFunction)
 
-  def futureResult()(implicit ec: ExecutionContext): Future[T] = {
-    val f = instance.get()
-    if (f == null) {
-      val result = evalFunction()
-      instance.set(result)
-      result.onComplete {
-        case _: Failure[T] => instance.set(null)
-        case _             =>
-      }
-      result
-    } else {
-      f
-    }
-  }
+  def futureResult()(implicit ec: ExecutionContext): Future[T] = evaluation.futureResult()
 }

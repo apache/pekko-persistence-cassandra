@@ -21,15 +21,15 @@ import java.util.UUID
 import java.util.concurrent.{ CountDownLatch, Executors, TimeUnit }
 import java.util.concurrent.atomic.AtomicInteger
 
+import scala.collection.mutable
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.duration.DurationInt
-import scala.concurrent.{ Await, ExecutionContext, Future }
+import scala.concurrent.{ Await, ExecutionContext, Future, Promise }
 
-import org.scalatest.concurrent.Eventually
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpecLike
 
-class RetryableFutureEvalSpec extends AnyWordSpecLike with Matchers with Eventually {
+class RetryableFutureEvalSpec extends AnyWordSpecLike with Matchers {
   private val timeout = 5.seconds
 
   "RetryableFutureEval" should {
@@ -39,16 +39,69 @@ class RetryableFutureEvalSpec extends AnyWordSpecLike with Matchers with Eventua
       uuid1 should not be null
       Await.result(lazyEval.futureResult(), timeout) shouldEqual uuid1
     }
-    "not store a failed eval result" in {
-      val eval = new EvalThatFailsFirstTime
-      val lazyEval = RetryableFutureEval(() => Future(eval.getResult()))
-      val res1 = Await.ready(lazyEval.futureResult(), timeout)
-      res1.value.get.isFailure shouldBe true
-      eventually {
-        // 2nd call should succeed but the cached result is removed asynchronously so we need to retry
-        val res2 = Await.ready(lazyEval.futureResult(), timeout)
-        res2.value.get.isSuccess shouldBe true
+    "share an in-flight evaluation and cache the successful retry" in {
+      val workers = ExecutionContext.fromExecutorService(Executors.newFixedThreadPool(2))
+      val entered = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
+      val calls = new AtomicInteger()
+      val attempt = Promise[String]()
+      val prepared = Future.successful("prepared")
+      val failure = new IllegalStateException("preparation failed")
+      val evaluator = RetryableFutureEval(() => {
+        if (calls.incrementAndGet() == 1) {
+          entered.countDown()
+          assert(release.await(timeout.toMillis, TimeUnit.MILLISECONDS))
+          attempt.future
+        } else prepared
+      })
+
+      try {
+        val first = Future(evaluator.futureResult()(ExecutionContext.parasitic))(workers)
+        entered.await(timeout.toMillis, TimeUnit.MILLISECONDS) shouldBe true
+        val joined = Await.result(Future(evaluator.futureResult()(ExecutionContext.parasitic))(workers), timeout)
+        calls.get() shouldBe 1
+        joined.isCompleted shouldBe false
+
+        release.countDown()
+        (Await.result(first, timeout) should be).theSameInstanceAs(joined)
+        attempt.failure(failure)
+        (Await.result(joined.failed, timeout) should be).theSameInstanceAs(failure)
+
+        val retry = evaluator.futureResult()(ExecutionContext.parasitic)
+        Await.result(retry, timeout) shouldBe "prepared"
+        (evaluator.futureResult() should be).theSameInstanceAs(retry)
+        calls.get() shouldBe 2
+      } finally {
+        release.countDown()
+        workers.shutdownNow()
       }
+    }
+    "let a caller that observes failure retry immediately" in {
+      val callbacks = mutable.Queue.empty[Runnable]
+      val queued = ExecutionContext.fromExecutor(runnable => { callbacks.enqueue(runnable); () })
+      val firstAttempt = Promise[String]()
+      val secondAttempt = Promise[String]()
+      val failure = new IllegalStateException("prepare failed")
+      var calls = 0
+      val evaluator = RetryableFutureEval(() => {
+        calls += 1
+        if (calls == 1) firstAttempt.future else secondAttempt.future
+      })
+      val first = evaluator.futureResult()(queued)
+      val retry = first.recoverWith {
+        case `failure` => evaluator.futureResult()(queued)
+      }(ExecutionContext.parasitic)
+
+      firstAttempt.failure(failure)
+      calls shouldBe 2
+      retry.isCompleted shouldBe false
+      val joinedRetry = evaluator.futureResult()(queued)
+      secondAttempt.success("prepared")
+      while (callbacks.nonEmpty) callbacks.dequeue().run()
+
+      Await.result(retry, timeout) shouldBe "prepared"
+      (evaluator.futureResult()(queued) eq joinedRetry) shouldBe true
+      calls shouldBe 2
     }
   }
 
@@ -90,17 +143,6 @@ class RetryableFutureEvalSpec extends AnyWordSpecLike with Matchers with Eventua
         release.countDown()
         workers.shutdown()
       }
-    }
-  }
-
-  private class EvalThatFailsFirstTime {
-    private var initialized = false
-    def getResult(): Boolean = {
-      if (!initialized) {
-        initialized = true
-        throw new IllegalStateException("fails on first call")
-      }
-      initialized
     }
   }
 }
