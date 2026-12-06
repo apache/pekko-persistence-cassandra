@@ -152,11 +152,11 @@ lazy val docs = project
       "javadoc.org.apache.pekko.stream.connectors.base_url" -> "",
       // Cassandra
       "extref.cassandra.base_url" -> s"https://cassandra.apache.org/doc/${Dependencies.cassandraVersionInDocs}/%s",
-      // Datastax Java driver
+      // Apache Cassandra Java driver
       "extref.java-driver.base_url" ->
-      s"https://docs.datastax.com/en/developer/java-driver/${Dependencies.driverVersionInDocs}/%s",
+      s"${Dependencies.driverDocsUrl}/%s",
       "javadoc.com.datastax.oss.base_url" ->
-      s"https://docs.datastax.com/en/drivers/java/${Dependencies.driverVersionInDocs}/",
+      s"${Dependencies.driverDocsUrl}/api/",
       // Java
       "javadoc.base_url" -> "https://docs.oracle.com/javase/8/docs/api/",
       // Scala
