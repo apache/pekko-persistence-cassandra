@@ -57,15 +57,19 @@ The Cassandra schema is unchanged. Journals and snapshot stores written by the 1
 * A persisted `SerializedEvent` was stored with the serializer id and manifest of the wrapper instead of those of the wrapped event ([PR529](https://github.com/apache/pekko-persistence-cassandra/pull/529))
 * `Reconciliation` did not recover after one of its prepared statements failed to prepare ([PR516](https://github.com/apache/pekko-persistence-cassandra/pull/516))
 * The tag writer `Buffer` could break its own invariant after `addPending`, and miscounted its size ([PR514](https://github.com/apache/pekko-persistence-cassandra/pull/514), [PR478](https://github.com/apache/pekko-persistence-cassandra/pull/478))
+* `eventsByTag` and `currentEventsByTag` queries on a read journal kept failing after the tag view statements had failed to prepare once, for example because the table did not exist yet. A new query now prepares them again ([PR567](https://github.com/apache/pekko-persistence-cassandra/pull/567))
+* Concurrent callers could each start their own preparation of the same statement, and a failed attempt could discard the statement that another caller had prepared successfully. Callers now share one attempt ([PR561](https://github.com/apache/pekko-persistence-cassandra/pull/561))
 
 ### Performance
 
 * Keep the snapshot store's prepared statements for reuse ([PR546](https://github.com/apache/pekko-persistence-cassandra/pull/546))
+* Recovery no longer reads back through the tombstones of deleted events when it looks for the highest sequence number. The query is now bounded by the snapshot or `deleted_to` sequence number ([#240](https://github.com/apache/pekko-persistence-cassandra/issues/240), [PR488](https://github.com/apache/pekko-persistence-cassandra/pull/488))
 
 ### Documentation
 
 * Configure Astra DB with an application token ([PR545](https://github.com/apache/pekko-persistence-cassandra/pull/545))
-* Amazon Keyspaces: set `LOCAL_QUORUM` on the plugin profile and show the truststore configuration ([PR515](https://github.com/apache/pekko-persistence-cassandra/pull/515))
+* Amazon Keyspaces: set `LOCAL_QUORUM` on the journal and snapshot profiles and show the truststore configuration ([PR515](https://github.com/apache/pekko-persistence-cassandra/pull/515), [PR559](https://github.com/apache/pekko-persistence-cassandra/pull/559))
+* Link to the Apache Cassandra Java Driver 4.19 documentation instead of the DataStax 4.17 manual ([PR566](https://github.com/apache/pekko-persistence-cassandra/pull/566))
 * Document the Cassandra driver page size ([PR489](https://github.com/apache/pekko-persistence-cassandra/pull/489))
 * Elaborate on event deletion and retention ([PR396](https://github.com/apache/pekko-persistence-cassandra/pull/396))
 
