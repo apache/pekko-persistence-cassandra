@@ -139,8 +139,9 @@ class CassandraHighestSequenceNrSpec extends CassandraSpec(s"""
     }
 
     // Without a snapshot the first partition is a hit, so the skipped partition comes after a hit and the
-    // scan must still look one partition beyond it. Only the highest sequence nr is asserted: replay
-    // with gap-free-sequence-numbers stops at an empty partition reached mid-stream, a separate issue.
+    // scan must still look one partition beyond it. This case is about continuing the sequence nr after
+    // recovery, so only that is asserted: replay across the skipped partition was fixed separately
+    // (#533) and is covered by CassandraIntegrationSpec and EventsByPersistenceIdSpec.
     "look past an empty partition left by an AtomicWrite after events were found" in {
       val probe = TestProbe()
       val pid = nextId()
