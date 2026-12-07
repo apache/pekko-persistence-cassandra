@@ -15,17 +15,22 @@ package org.apache.pekko.persistence.cassandra.query
 
 import java.time.{ LocalDateTime, ZoneOffset }
 import java.util.UUID
+import java.util.concurrent.CompletionException
 
 import scala.concurrent.duration.Duration
 
+import com.datastax.oss.driver.api.core.servererrors.InvalidQueryException
 import com.datastax.oss.driver.api.core.uuid.Uuids
 
 import org.apache.pekko
 import pekko.persistence.PersistentRepr
 import pekko.persistence.cassandra.journal.CassandraJournal.{ PersistenceId, TagPidSequenceNr }
+import pekko.persistence.cassandra.journal.CassandraJournalStatements
 import pekko.persistence.cassandra.query.TagViewSequenceNumberScannerSpec.config
 import pekko.persistence.cassandra.{ CassandraLifecycle, CassandraSpec, Hour, PluginSettings }
+import pekko.persistence.query.NoOffset
 import pekko.serialization.{ Serialization, SerializationExtension }
+import pekko.stream.scaladsl.Sink
 
 import org.scalatest.BeforeAndAfter
 import org.scalatest.time.{ Seconds, Span }
@@ -119,6 +124,41 @@ class TagViewSequenceNumberScannerSpec extends CassandraSpec(config) with TestTa
           case (persistenceId, (tagSeqNr, _)) => (persistenceId, tagSeqNr)
         }
       pidSequenceNrs should equal(Map("p1" -> 2, "p2" -> 1, "p3" -> 6))
+    }
+  }
+}
+
+class TagViewScannerRecoverySpec
+    extends CassandraSpec(ConfigFactory.parseString("pekko.persistence.cassandra.journal.tables-autocreate = off"),
+      dumpRowsOnFailure = false)
+    with TestTagWriter {
+  override val settings: PluginSettings = PluginSettings(system)
+  override val serialization: Serialization = SerializationExtension(system)
+
+  // Start the read journal before its tag view exists; do not let a writer initialize the schema first.
+  override def awaitPersistenceInit(): Unit = ()
+
+  "Tag queries" must {
+    "recover on the same read journal after the tag view becomes available" in {
+      val statements = new CassandraJournalStatements(settings)
+      cluster.execute(statements.createKeyspace)
+      val journal = queries
+
+      def driverCause(error: Throwable): Throwable = error match {
+        case e: CompletionException => e.getCause
+        case other                  => other
+      }
+
+      // Wait for the scanner preparation itself to fail, not just the main tag query statement.
+      driverCause(journal.tagViewScanner.failed.futureValue) shouldBe a[InvalidQueryException]
+      val firstQuery = journal.currentEventsByTag("blue", NoOffset).runWith(Sink.seq)
+      driverCause(firstQuery.failed.futureValue) shouldBe a[InvalidQueryException]
+
+      cluster.execute(statements.createTagsTable)
+      writeTaggedEvent(PersistentRepr("first", persistenceId = "p1", sequenceNr = 1L), Set("blue"), 1L,
+        eventsByTagSettings.bucketSize)
+      journal.currentEventsByTag("blue", NoOffset).map(_.event).runWith(Sink.seq).futureValue shouldBe Seq("first")
+      journal.eventsByTag("blue", NoOffset).map(_.event).runWith(Sink.head).futureValue shouldBe "first"
     }
   }
 }

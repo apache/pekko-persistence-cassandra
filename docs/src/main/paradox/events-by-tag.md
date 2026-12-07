@@ -275,6 +275,10 @@ If a particular partition contains many events then it is paged back from Cassan
 When no offset is provided EventsByTag queries start at the configured `events-by-tag.first-time-bucket`. For new applications
 increase this to the day your application is initially deployed to speed up `NoOffset` queries.
 
+If the tag view statements cannot be prepared when a query starts (for example, because the table does not exist yet),
+that query fails. Once the table is available, start a new `eventsByTag` or `currentEventsByTag` query on the same
+read journal; restarting the actor system is not necessary.
+
 ### Implementation
 
 A `TagWriter` actor is created, on demand, per tag that batches (unlogged batch grouped by the partition key)
