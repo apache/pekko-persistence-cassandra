@@ -30,7 +30,7 @@ object Dependencies {
 
   val logbackVersion = "1.6.8"
 
-  val nettyVersion = "4.2.21.Final"
+  val nettyVersion = "4.2.22.Final"
   val logback = "ch.qos.logback" % "logback-classic" % logbackVersion
 
   val testcontainersVersion = "2.0.5"
